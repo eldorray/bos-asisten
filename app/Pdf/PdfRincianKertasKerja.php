@@ -8,7 +8,6 @@ use App\Actions\Rkas\PesanRkas;
 use App\Actions\Rkas\PropsBarisRkas;
 use App\Actions\Rkas\RingkasanRkas;
 use App\Models\RkasKertasKerja;
-use FPDF;
 
 /**
  * Cetak rincian kertas kerja (A4 lanskap) sebagai panduan mengetik ke ARKAS.
@@ -32,13 +31,11 @@ class PdfRincianKertasKerja
     /** @var array{kode: string, uraian: string}|null */
     private ?array $kegiatanAktif = null;
 
-    private bool $adaHalaman = false;
-
-    private function __construct(private readonly FPDF $pdf, private readonly RkasKertasKerja $kk) {}
+    private function __construct(private readonly FpdfTransparan $pdf, private readonly RkasKertasKerja $kk) {}
 
     public static function buat(RkasKertasKerja $kertasKerja, RingkasanRkas $ringkasan): string
     {
-        $pdf = new FPDF('L', 'mm', 'A4');
+        $pdf = new FpdfTransparan('L', 'mm', 'A4');
         $pdf->SetAutoPageBreak(false);
         $pdf->SetMargins(self::MARGIN, self::MARGIN);
 
@@ -96,7 +93,6 @@ class PdfRincianKertasKerja
     {
         $this->watermark();
         $this->pdf->AddPage();
-        $this->adaHalaman = true;
 
         $this->pdf->SetTextColor(0);
         $this->pdf->SetXY(self::MARGIN, self::MARGIN);
@@ -127,18 +123,21 @@ class PdfRincianKertasKerja
     }
 
     /**
-     * Digambar setelah isi halaman, supaya tidak tertutup warna latar baris.
+     * Digambar setelah isi halaman supaya tidak terpotong warna latar baris, tetapi tembus pandang
+     * sehingga teks di bawahnya tetap terbaca.
      */
     private function watermark(): void
     {
-        if (! $this->adaHalaman) {
+        if ($this->pdf->PageNo() === 0) {
             return;
         }
 
         $this->pdf->SetFont('Helvetica', 'B', 40.0);
-        $this->pdf->SetTextColor(200);
+        $this->pdf->SetTextColor(90);
+        $this->pdf->aturAlfa(0.12);
         $teks = GambarKuitansi::teksPdf(self::WATERMARK);
         $this->pdf->Text((297.0 - $this->pdf->GetStringWidth($teks)) / 2, 112.0, $teks);
+        $this->pdf->aturAlfa(1.0);
         $this->pdf->SetTextColor(0);
     }
 

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -23,8 +24,10 @@ use Illuminate\Support\Facades\Storage;
  * @property int $lebar
  * @property int $tinggi
  * @property int $urutan
+ * @property string|null $kelompok
+ * @property string|null $nama_asli
  */
-#[Fillable(['pemilik_type', 'pemilik_id', 'jenis_berkas_id', 'path', 'lebar', 'tinggi', 'urutan'])]
+#[Fillable(['pemilik_type', 'pemilik_id', 'jenis_berkas_id', 'path', 'lebar', 'tinggi', 'urutan', 'kelompok', 'nama_asli'])]
 class Foto extends Model
 {
     /** @use HasFactory<FotoFactory> */
@@ -35,6 +38,20 @@ class Foto extends Model
         static::deleted(function (Foto $foto): void {
             Storage::disk('local')->delete($foto->path);
         });
+    }
+
+    /**
+     * Kelompokkan foto menjadi berkas: halaman-halaman satu PDF menjadi satu berkas, foto biasa berdiri sendiri.
+     * Urutan berkas mengikuti halaman pertamanya.
+     *
+     * @param  Collection<int, Foto>  $fotos
+     * @return Collection<int, Collection<int, Foto>>
+     */
+    public static function perBerkas(Collection $fotos): Collection
+    {
+        return $fotos->sortBy([['urutan', 'asc'], ['id', 'asc']])
+            ->groupBy(fn (Foto $foto): string => $foto->kelompok ?? 'foto-'.$foto->id)
+            ->values();
     }
 
     /**

@@ -27,6 +27,9 @@ class SimpanFotoRequest extends FormRequest
                 ),
             ],
             'foto' => ['required', 'file', 'mimes:jpg,jpeg,png,webp', 'max:15360'],
+            // Halaman-halaman satu PDF dikirim satu per satu dengan kelompok yang sama.
+            'kelompok' => ['nullable', 'uuid'],
+            'nama_asli' => ['nullable', 'string', 'max:150'],
         ];
     }
 

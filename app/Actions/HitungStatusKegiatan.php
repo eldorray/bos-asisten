@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Models\Foto;
 use App\Models\Kegiatan;
 use App\Models\Kuitansi;
 
@@ -44,7 +45,7 @@ class HitungStatusKegiatan
         $fotos = $kegiatan->pemilikBerkas()->fotos;
 
         foreach ($kegiatan->jenisKegiatan->jenisBerkas as $jenisBerkas) {
-            $jumlah = $fotos->where('jenis_berkas_id', $jenisBerkas->id)->count();
+            $jumlah = Foto::perBerkas($fotos->where('jenis_berkas_id', $jenisBerkas->id))->count();
             $daftar[] = ['nama' => $jenisBerkas->nama, 'ada' => $jumlah > 0, 'jumlahFoto' => $jumlah];
         }
 

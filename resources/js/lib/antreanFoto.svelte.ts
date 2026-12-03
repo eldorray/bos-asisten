@@ -13,6 +13,9 @@ export type ItemAntrean = {
     kegiatanUuid: string;
     jenisBerkasId: number;
     namaFile: string;
+    /** Sama untuk semua halaman dari satu PDF, supaya tampil dan terhapus sebagai satu file. */
+    kelompok: string | null;
+    namaAsli: string | null;
     status: 'menunggu' | 'mengunggah' | 'gagal';
     pesan: string | null;
 };
@@ -63,6 +66,16 @@ async function simpanan<T>(
     });
 }
 
+function uuidBaru(): string {
+    // crypto.randomUUID tidak tersedia di http biasa (alamat .test lokal).
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+
 function tokenCsrf(): string {
     const cocok = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
 
@@ -73,6 +86,11 @@ async function kirim(rekaman: Rekaman): Promise<HasilKirim> {
     const data = new FormData();
     data.append('jenis_berkas_id', String(rekaman.jenisBerkasId));
     data.append('foto', rekaman.foto, rekaman.namaFile);
+
+    if (rekaman.kelompok) {
+        data.append('kelompok', rekaman.kelompok);
+        data.append('nama_asli', (rekaman.namaAsli ?? '').slice(0, 150));
+    }
 
     let respons: Response;
 
@@ -188,11 +206,14 @@ async function jalankan(): Promise<void> {
 }
 
 /**
- * PDF dipecah menjadi gambar per halaman; selain PDF dikembalikan apa adanya.
+ * PDF digambar per halaman (pencetakan hanya mengenal gambar), tetapi halamannya diikat satu
+ * kelompok supaya tetap satu file; selain PDF dikembalikan apa adanya.
  */
-async function sebagaiGambar(file: File): Promise<File[]> {
+async function sebagaiGambar(
+    file: File,
+): Promise<{ berkas: File[]; kelompok: string | null }> {
     if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
-        return [file];
+        return { berkas: [file], kelompok: null };
     }
 
     try {
@@ -204,7 +225,7 @@ async function sebagaiGambar(file: File): Promise<File[]> {
             );
         }
 
-        return hasil.berkas;
+        return { berkas: hasil.berkas, kelompok: uuidBaru() };
     } catch (galat) {
         toast.error(
             galat instanceof PdfTidakBisaDibaca
@@ -214,8 +235,13 @@ async function sebagaiGambar(file: File): Promise<File[]> {
                 : `${file.name} tidak bisa diproses.`,
         );
 
-        return [];
+        return { berkas: [], kelompok: null };
     }
+}
+
+/** Jumlah file: halaman satu PDF dihitung satu. */
+export function jumlahFile(items: ItemAntrean[]): number {
+    return new Set(items.map((a) => a.kelompok ?? a.kunci)).size;
 }
 
 export const antreanFoto = {
@@ -245,13 +271,18 @@ export const antreanFoto = {
         void navigator.storage?.persist?.();
 
         for (const asli of berkas) {
-            for (const file of await sebagaiGambar(asli)) {
+            const { berkas: gambar, kelompok } = await sebagaiGambar(asli);
+            const namaAsli = kelompok ? asli.name : null;
+
+            for (const file of gambar) {
                 try {
                     const foto = await compressImage(file);
                     const rekaman: Rekaman = {
                         kegiatanUuid,
                         jenisBerkasId,
                         namaFile: file.name,
+                        kelompok,
+                        namaAsli,
                         pesan: null,
                         foto,
                     };
@@ -264,6 +295,8 @@ export const antreanFoto = {
                         kegiatanUuid,
                         jenisBerkasId,
                         namaFile: file.name,
+                        kelompok,
+                        namaAsli,
                         status: 'menunggu',
                         pesan: null,
                     });
@@ -316,6 +349,8 @@ export const antreanFoto = {
                 kegiatanUuid: r.kegiatanUuid,
                 jenisBerkasId: r.jenisBerkasId,
                 namaFile: r.namaFile,
+                kelompok: r.kelompok ?? null,
+                namaAsli: r.namaAsli ?? null,
                 // Antrean dari versi lama menyimpan id angka, yang tidak lagi dikenali alamatnya.
                 status: r.pesan || !r.kegiatanUuid ? 'gagal' : 'menunggu',
                 pesan:

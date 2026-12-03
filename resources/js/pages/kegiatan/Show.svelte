@@ -38,7 +38,7 @@
     import { Button } from '@/components/ui/button';
     import { Input } from '@/components/ui/input';
     import { Label } from '@/components/ui/label';
-    import { antreanFoto } from '@/lib/antreanFoto.svelte';
+    import { antreanFoto, jumlahFile } from '@/lib/antreanFoto.svelte';
     import { cn } from '@/lib/utils';
     import { dashboard as halamanBulan } from '@/routes';
     import { namaBulan, rupiah } from '@/types';
@@ -87,7 +87,7 @@
     }: {
         kegiatan: Rincian;
         acara: { id: number; uuid: string; nama: string; anggota: { id: number; nama: string }[] } | null;
-        berkasFoto: { id: number; nama: string; fotos: { id: number; uuid: string }[] }[];
+        berkasFoto: { id: number; nama: string; fotos: { id: number; uuid: string; nama: string | null; halaman: { uuid: string }[] }[] }[];
         jenisKegiatans: { id: number; nama: string }[];
         kuitansi: KuitansiData | null;
         nilaiAwal: NilaiAwal | null;
@@ -111,7 +111,7 @@
 
     const jumlahFoto = (berkas: { id: number; fotos: unknown[] }): number =>
         berkas.fotos.length +
-        antreanFoto.untuk(kegiatan.uuid, berkas.id).length;
+        jumlahFile(antreanFoto.untuk(kegiatan.uuid, berkas.id));
 
     const adaKuitansi = $derived(kuitansi !== null || kegiatan.rapel !== null);
     const bisaBuatKuitansi = $derived(kuitansi !== null || nilaiAwal !== null);
@@ -211,8 +211,14 @@
         });
     }
 
-    function hapusFoto(uuid: string): void {
-        if (!confirm('Hapus foto ini?')) {
+    function hapusFoto(uuid: string, halaman: number): void {
+        if (
+            !confirm(
+                halaman > 1
+                    ? `Hapus file ini beserta ${halaman} halamannya?`
+                    : 'Hapus file ini?',
+            )
+        ) {
             return;
         }
 
@@ -524,9 +530,9 @@
                                     )}
                                 >
                                     {#if menunggu.length > 0}
-                                        {menunggu.length} foto menunggu dikirim
+                                        {jumlahFile(menunggu)} file menunggu dikirim
                                     {:else if berkas.fotos.length > 0}
-                                        {berkas.fotos.length} foto
+                                        {berkas.fotos.length} file
                                     {:else}
                                         Belum ada
                                     {/if}
@@ -536,7 +542,7 @@
                                 class={`rounded-md px-1.5 py-0.5 text-xs font-medium max-md:hidden ${berkas.fotos.length > 0 ? 'bg-selesai text-selesai-foreground' : 'bg-belum text-belum-foreground'}`}
                             >
                                 {berkas.fotos.length > 0
-                                    ? `${berkas.fotos.length} foto`
+                                    ? `${berkas.fotos.length} file`
                                     : 'Belum ada'}
                             </span>
                             <Button
@@ -568,7 +574,7 @@
                         {#if berkas.fotos.length > 0}
                             <div class="flex flex-wrap gap-2.5">
                                 {#each berkas.fotos as foto (foto.id)}
-                                    <div class="grid w-28 gap-1.5">
+                                    <div class="grid w-28 content-start gap-1.5">
                                         <a
                                             href={FotoController.show.url(foto.uuid)}
                                             target="_blank"
@@ -576,16 +582,36 @@
                                         >
                                             <img
                                                 src={FotoController.show.url(foto.uuid)}
-                                                alt={`Foto ${berkas.nama}`}
+                                                alt={foto.nama ?? `Foto ${berkas.nama}`}
                                                 loading="lazy"
                                                 class="size-28 rounded-[10px] border object-cover"
                                             />
                                         </a>
+                                        {#if foto.nama}
+                                            <span class="truncate text-xs" title={foto.nama}>
+                                                {foto.nama}
+                                            </span>
+                                        {/if}
+                                        {#if foto.halaman.length > 1}
+                                            <span class="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                                                Hal.
+                                                {#each foto.halaman as hal, i (hal.uuid)}
+                                                    <a
+                                                        class="underline"
+                                                        href={FotoController.show.url(hal.uuid)}
+                                                        target="_blank"
+                                                        rel="noopener"
+                                                    >
+                                                        {i + 1}
+                                                    </a>
+                                                {/each}
+                                            </span>
+                                        {/if}
                                         <Button
                                             type="button"
                                             size="sm"
                                             variant="outline"
-                                            onclick={() => hapusFoto(foto.uuid)}
+                                            onclick={() => hapusFoto(foto.uuid, foto.halaman.length)}
                                         >
                                             Hapus
                                         </Button>
@@ -630,7 +656,7 @@
                             <span class="flex-1">{berkas.nama}</span>
                             {#if berkas.jumlahFoto > 0}
                                 <span class="text-[13px] text-muted-foreground">
-                                    {berkas.jumlahFoto} foto
+                                    {berkas.jumlahFoto} file
                                 </span>
                             {/if}
                         </li>

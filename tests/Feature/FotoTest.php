@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\HitungStatusKegiatan;
 use App\Models\Acara;
 use App\Models\Foto;
 use App\Models\JenisBerkas;
@@ -8,6 +9,7 @@ use App\Models\Kegiatan;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia;
 
 const PESAN_FORMAT = 'Format foto tidak didukung. Ubah ke JPG lalu unggah lagi.';
 
@@ -195,4 +197,62 @@ test('menghapus foto menghapus berkasnya', function () {
 
     expect(Foto::count())->toBe(0);
     Storage::disk('local')->assertMissing($foto->path);
+});
+
+function unggahHalaman(Kegiatan $kegiatan, JenisBerkas $berkas, string $kelompok, int $jumlah, string $nama = 'undangan.pdf'): void
+{
+    foreach (range(1, $jumlah) as $nomor) {
+        test()->post(route('foto.store', $kegiatan), [
+            'jenis_berkas_id' => $berkas->id,
+            'foto' => UploadedFile::fake()->createWithContent("hal{$nomor}.jpg", jpegBytes(120, 160)),
+            'kelompok' => $kelompok,
+            'nama_asli' => $nama,
+        ])->assertSessionHasNoErrors();
+    }
+}
+
+test('halaman satu PDF tampil sebagai satu berkas', function () {
+    [$kegiatan, $berkas] = kegiatanDenganBerkas();
+    unggah($kegiatan, $berkas, UploadedFile::fake()->createWithContent('struk.jpg', jpegBytes(100, 100)));
+    unggahHalaman($kegiatan, $berkas, '0193a5b2-7c1e-7d3a-9f00-1234567890ab', 4);
+
+    expect(Foto::count())->toBe(5)
+        ->and(HitungStatusKegiatan::untuk($kegiatan->fresh())->berkas[1]['jumlahFoto'])->toBe(2);
+
+    $this->get(route('kegiatan.show', $kegiatan))
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('berkasFoto.0.fotos', 2)
+            ->where('berkasFoto.0.fotos.0.nama', null)
+            ->has('berkasFoto.0.fotos.0.halaman', 1)
+            ->where('berkasFoto.0.fotos.1.nama', 'undangan.pdf')
+            ->has('berkasFoto.0.fotos.1.halaman', 4)
+            ->where('berkasFoto.0.fotos.1.uuid', Foto::where('kelompok', '0193a5b2-7c1e-7d3a-9f00-1234567890ab')->orderBy('urutan')->value('uuid')));
+});
+
+test('menghapus satu halaman menghapus seluruh berkas PDF, tanpa menyentuh pemilik lain', function () {
+    [$kegiatan, $berkas] = kegiatanDenganBerkas();
+    [$lain, $berkasLain] = kegiatanDenganBerkas();
+    $kelompok = '0193a5b2-7c1e-7d3a-9f00-1234567890ab';
+    unggahHalaman($kegiatan, $berkas, $kelompok, 3);
+    unggahHalaman($lain, $berkasLain, $kelompok, 2);
+    unggah($kegiatan, $berkas, UploadedFile::fake()->createWithContent('struk.jpg', jpegBytes(100, 100)));
+    $halaman = Foto::where('pemilik_id', $kegiatan->id)->where('kelompok', $kelompok)->get();
+
+    $this->delete(route('foto.destroy', $halaman[1]))->assertRedirect();
+
+    expect(Foto::where('pemilik_id', $kegiatan->id)->count())->toBe(1)
+        ->and(Foto::where('pemilik_id', $lain->id)->count())->toBe(2);
+    $halaman->each(fn (Foto $foto) => Storage::disk('local')->assertMissing($foto->path));
+});
+
+test('kelompok yang bukan uuid ditolak', function () {
+    [$kegiatan, $berkas] = kegiatanDenganBerkas();
+
+    $this->post(route('foto.store', $kegiatan), [
+        'jenis_berkas_id' => $berkas->id,
+        'foto' => UploadedFile::fake()->createWithContent('a.jpg', jpegBytes(100, 100)),
+        'kelompok' => '../../etc',
+    ])->assertSessionHasErrors('kelompok');
+
+    expect(Foto::count())->toBe(0);
 });

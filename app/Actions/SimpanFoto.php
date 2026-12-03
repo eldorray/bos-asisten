@@ -23,7 +23,7 @@ class SimpanFoto
 
     private const MUTU_JPEG = 80;
 
-    public function jalankan(Kegiatan $kegiatan, JenisBerkas $jenis, UploadedFile $file): Foto
+    public function jalankan(Kegiatan $kegiatan, JenisBerkas $jenis, UploadedFile $file, ?string $kelompok = null, ?string $namaAsli = null): Foto
     {
         $sumber = (string) $file->getRealPath();
         $info = @getimagesize($sumber);
@@ -66,6 +66,8 @@ class SimpanFoto
             'lebar' => $lebar,
             'tinggi' => $tinggi,
             'urutan' => $urutan + 1,
+            'kelompok' => $kelompok,
+            'nama_asli' => $kelompok === null ? null : $namaAsli,
         ]);
     }
 

@@ -261,11 +261,11 @@ class KegiatanController extends Controller
     }
 
     /**
-     * @return list<array{id: int, nama: string, fotos: list<array{id: int}>}>
+     * @return list<array{id: int, nama: string, fotos: list<array{id: int, uuid: string, nama: string|null, halaman: list<array{uuid: string}>}>}>
      */
     private function berkasFoto(Kegiatan $kegiatan): array
     {
-        $fotos = $kegiatan->pemilikBerkas()->fotos->sortBy('urutan');
+        $fotos = $kegiatan->pemilikBerkas()->fotos;
 
         $daftar = [];
 
@@ -273,7 +273,13 @@ class KegiatanController extends Controller
             $daftar[] = [
                 'id' => $berkas->id,
                 'nama' => $berkas->nama,
-                'fotos' => array_values($fotos->where('jenis_berkas_id', $berkas->id)->map(fn (Foto $foto): array => ['id' => $foto->id, 'uuid' => $foto->uuid])->all()),
+                'fotos' => array_values(Foto::perBerkas($fotos->where('jenis_berkas_id', $berkas->id))
+                    ->map(fn (\Illuminate\Support\Collection $halaman): array => [
+                        'id' => $halaman->firstOrFail()->id,
+                        'uuid' => $halaman->firstOrFail()->uuid,
+                        'nama' => $halaman->firstOrFail()->nama_asli,
+                        'halaman' => array_values($halaman->map(fn (Foto $foto): array => ['uuid' => $foto->uuid])->all()),
+                    ])->all()),
             ];
         }
 

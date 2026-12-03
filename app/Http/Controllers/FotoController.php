@@ -11,6 +11,7 @@ use App\Models\JenisBerkas;
 use App\Models\Kegiatan;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -20,7 +21,13 @@ class FotoController extends Controller
     {
         $jenis = JenisBerkas::findOrFail($request->integer('jenis_berkas_id'));
 
-        $simpan->jalankan($kegiatan, $jenis, $request->file('foto'));
+        $simpan->jalankan(
+            $kegiatan,
+            $jenis,
+            $request->file('foto'),
+            $request->filled('kelompok') ? $request->string('kelompok')->toString() : null,
+            $request->filled('nama_asli') ? $request->string('nama_asli')->toString() : null,
+        );
 
         // Antrean foto mengirim di latar belakang, tanpa memindahkan halaman yang sedang dibuka.
         return $request->wantsJson() ? response()->noContent() : back();
@@ -39,7 +46,16 @@ class FotoController extends Controller
 
     public function destroy(Foto $foto): RedirectResponse
     {
-        $foto->delete();
+        // Halaman satu PDF adalah satu berkas: hapus semuanya, tetapi hanya milik pemilik yang sama.
+        $halaman = $foto->kelompok === null
+            ? collect([$foto])
+            : Foto::query()
+                ->where('kelompok', $foto->kelompok)
+                ->where('pemilik_type', $foto->pemilik_type)
+                ->where('pemilik_id', $foto->pemilik_id)
+                ->get();
+
+        DB::transaction(fn () => $halaman->each->delete());
 
         return back();
     }

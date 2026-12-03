@@ -3,6 +3,7 @@
     import Image from '@lucide/svelte/icons/image';
     import { Button } from '@/components/ui/button';
     import { antreanFoto } from '@/lib/antreanFoto.svelte';
+    import type { ItemAntrean } from '@/lib/antreanFoto.svelte';
 
     let {
         kegiatanUuid,
@@ -14,7 +15,17 @@
         onpilih?: () => void;
     } = $props();
 
-    const antrean = $derived(antreanFoto.untuk(kegiatanUuid, jenisBerkasId));
+    // Satu baris per file: halaman satu PDF digabung.
+    const antrean = $derived.by(() => {
+        const baris = new Map<string | number, ItemAntrean[]>();
+
+        for (const item of antreanFoto.untuk(kegiatanUuid, jenisBerkasId)) {
+            const kunci = item.kelompok ?? item.kunci;
+            baris.set(kunci, [...(baris.get(kunci) ?? []), item]);
+        }
+
+        return [...baris.values()];
+    });
 
     let inputKamera: HTMLInputElement;
     let inputBerkas: HTMLInputElement;
@@ -71,16 +82,24 @@
         />
     </div>
 
-    {#each antrean as item (item.kunci)}
+    {#each antrean as halaman (halaman[0].kunci)}
+        {@const gagal = halaman.filter((a) => a.status === 'gagal')}
         <div class="flex flex-wrap items-center gap-2 text-sm">
-            <span class="max-w-48 truncate">{item.namaFile}</span>
-            {#if item.status === 'gagal'}
-                <span class="text-belum-foreground">{item.pesan}</span>
+            <span class="max-w-48 truncate">
+                {halaman[0].namaAsli ?? halaman[0].namaFile}
+            </span>
+            {#if halaman[0].kelompok}
+                <span class="text-muted-foreground">
+                    sisa {halaman.length} halaman
+                </span>
+            {/if}
+            {#if gagal.length > 0}
+                <span class="text-belum-foreground">{gagal[0].pesan}</span>
                 <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    onclick={() => antreanFoto.ulangi(item)}
+                    onclick={() => gagal.forEach((a) => antreanFoto.ulangi(a))}
                 >
                     Coba lagi
                 </Button>
@@ -88,11 +107,11 @@
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onclick={() => antreanFoto.buang(item)}
+                    onclick={() => halaman.forEach((a) => antreanFoto.buang(a))}
                 >
                     Buang
                 </Button>
-            {:else if item.status === 'mengunggah'}
+            {:else if halaman.some((a) => a.status === 'mengunggah')}
                 <span class="text-muted-foreground">Mengunggah…</span>
             {:else}
                 <span class="text-kurang-foreground">Menunggu dikirim</span>

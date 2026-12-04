@@ -74,3 +74,21 @@ test('kegiatan selesai di luar aplikasi dihitung terealisasi penuh', function ()
         ->where("anggaranPerBulan.{$sekolah->id}.4", 6_000_000)
         ->where("realisasiPerBulan.{$sekolah->id}.4", 2_000_000));
 });
+
+test('strip bulan menerima tunggakan dan PDF belum per sekolah', function () {
+    $this->travelTo('2026-03-15');
+    $this->actingAs(User::factory()->create());
+    $smp = Sekolah::factory()->create();
+    $mi = Sekolah::factory()->erkam()->create();
+    Kegiatan::factory()->count(2)->create(['sekolah_id' => $smp->id, 'tahun' => 2026, 'bulan' => 2]);
+    Kegiatan::factory()->create(['sekolah_id' => $mi->id, 'tahun' => 2026, 'bulan' => 3]);
+
+    $this->get(route('dashboard', ['bulan' => '2026-02']))->assertInertia(fn ($page) => $page
+        ->where("menunggakPerSekolah.{$smp->id}.2", 2)
+        ->where("menunggakPerSekolah.{$mi->id}.2", 0)
+        ->where("menunggakPerSekolah.{$mi->id}.3", 1)
+        ->where('menunggakPerBulan.2', 2)
+        ->where("pdfBelumPerSekolah.{$smp->id}.3", true)
+        ->where("pdfBelumPerSekolah.{$smp->id}.4", false)
+        ->where('pdfBelumPerBulan.3', true));
+});

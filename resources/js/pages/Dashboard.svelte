@@ -46,6 +46,8 @@
         sekolah,
         menunggakPerBulan,
         pdfBelumPerBulan,
+        menunggakPerSekolah,
+        pdfBelumPerSekolah,
         anggaranPerBulan,
         realisasiPerBulan,
     }: {
@@ -54,6 +56,8 @@
         sekolah: SekolahBulan[];
         menunggakPerBulan: Record<string, number>;
         pdfBelumPerBulan: Record<string, boolean>;
+        menunggakPerSekolah: Record<string, Record<string, number>>;
+        pdfBelumPerSekolah: Record<string, Record<string, boolean>>;
         anggaranPerBulan: Record<string, Record<string, number>>;
         realisasiPerBulan: Record<string, Record<string, number>>;
     } = $props();
@@ -262,6 +266,8 @@
         {bulan}
         {menunggakPerBulan}
         {pdfBelumPerBulan}
+        {menunggakPerSekolah}
+        {pdfBelumPerSekolah}
         {anggaranPerBulan}
         sekolah={sekolah.map((s) => ({ id: s.id, nama: s.nama }))}
     />

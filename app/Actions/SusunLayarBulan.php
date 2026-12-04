@@ -14,7 +14,7 @@ use Illuminate\Support\Collection;
 class SusunLayarBulan
 {
     /**
-     * @return array{bulan: string, ringkasan: array{selesai: int, kurang: int, belum: int}, sekolah: list<array<string, mixed>>, menunggakPerBulan: array<int, int>, pdfBelumPerBulan: array<int, bool>, anggaranPerBulan: array<int, array<int, int>>, realisasiPerBulan: array<int, array<int, int>>}
+     * @return array{bulan: string, ringkasan: array{selesai: int, kurang: int, belum: int}, sekolah: list<array<string, mixed>>, menunggakPerBulan: array<int, int>, pdfBelumPerBulan: array<int, bool>, menunggakPerSekolah: array<int, array<int, int>>, pdfBelumPerSekolah: array<int, array<int, bool>>, anggaranPerBulan: array<int, array<int, int>>, realisasiPerBulan: array<int, array<int, int>>}
      */
     public function susun(int $tahun, int $bulan): array
     {
@@ -34,6 +34,8 @@ class SusunLayarBulan
             ->orderBy('id')
             ->get();
 
+        $pdfBelum = $this->pdfBelumPerSekolah($sekolahs, $tahun);
+
         return [
             'bulan' => sprintf('%04d-%02d', $tahun, $bulan),
             'ringkasan' => $this->ringkasan($bulanIni),
@@ -41,7 +43,9 @@ class SusunLayarBulan
                 ->map(fn (Sekolah $s): array => $this->sekolah($s, $tahun, $bulan, $baris))
                 ->all()),
             'menunggakPerBulan' => $this->menunggakPerBulan($baris),
-            'pdfBelumPerBulan' => $this->pdfBelumPerBulan($sekolahs, $tahun),
+            'pdfBelumPerBulan' => $this->pdfBelumPerBulan($pdfBelum),
+            'menunggakPerSekolah' => $this->menunggakPerSekolah($sekolahs, $baris),
+            'pdfBelumPerSekolah' => $pdfBelum,
             'anggaranPerBulan' => $this->anggaranPerBulan($sekolahs, $baris),
             'realisasiPerBulan' => $this->realisasiPerBulan($sekolahs, $baris),
         ];
@@ -162,20 +166,65 @@ class SusunLayarBulan
     }
 
     /**
-     * Bulan yang sudah lewat atau sedang berjalan tetapi PDF-nya belum diunggah.
+     * Bulan yang sudah lewat atau sedang berjalan tetapi PDF-nya belum diunggah, per sekolah.
      * Bulan seperti itu tidak punya baris, jadi jumlah tunggakan saja tidak bisa menunjukkannya.
      *
      * @param  EloquentCollection<int, Sekolah>  $sekolahs
-     * @return array<int, bool>
+     * @return array<int, array<int, bool>>
      */
-    private function pdfBelumPerBulan(EloquentCollection $sekolahs, int $tahun): array
+    private function pdfBelumPerSekolah(EloquentCollection $sekolahs, int $tahun): array
     {
         $hasil = [];
 
-        foreach (range(1, 12) as $bulan) {
-            $sudahTiba = $tahun < now()->year || ($tahun === now()->year && $bulan <= now()->month);
+        foreach ($sekolahs as $sekolah) {
+            foreach (range(1, 12) as $bulan) {
+                $sudahTiba = $tahun < now()->year || ($tahun === now()->year && $bulan <= now()->month);
 
-            $hasil[$bulan] = $sudahTiba && $sekolahs->contains(fn (Sekolah $s): bool => $this->peringatan($s, $bulan) !== null);
+                $hasil[$sekolah->id][$bulan] = $sudahTiba && $this->peringatan($sekolah, $bulan) !== null;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * @param  array<int, array<int, bool>>  $perSekolah
+     * @return array<int, bool>
+     */
+    private function pdfBelumPerBulan(array $perSekolah): array
+    {
+        $hasil = array_fill(1, 12, false);
+
+        foreach ($perSekolah as $bulanan) {
+            foreach ($bulanan as $bulan => $belum) {
+                $hasil[$bulan] = $hasil[$bulan] || $belum;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Tunggakan per sekolah per bulan kerja, supaya strip bulan bisa menunjukkan sekolah mana yang belum lengkap.
+     *
+     * @param  EloquentCollection<int, Sekolah>  $sekolahs
+     * @param  Collection<int, array{kegiatan: Kegiatan, status: StatusKegiatan}>  $baris
+     * @return array<int, array<int, int>>
+     */
+    private function menunggakPerSekolah(EloquentCollection $sekolahs, Collection $baris): array
+    {
+        $hasil = [];
+
+        foreach ($sekolahs as $sekolah) {
+            $hasil[$sekolah->id] = array_fill(1, 12, 0);
+        }
+
+        foreach ($baris as $b) {
+            $bulan = $b['kegiatan']->bulanKerja();
+
+            if ($bulan !== null && $b['status']->menunggak() && isset($hasil[$b['kegiatan']->sekolah_id])) {
+                $hasil[$b['kegiatan']->sekolah_id][$bulan]++;
+            }
         }
 
         return $hasil;

@@ -8,12 +8,16 @@
         bulan,
         menunggakPerBulan,
         pdfBelumPerBulan,
+        menunggakPerSekolah,
+        pdfBelumPerSekolah,
         anggaranPerBulan,
         sekolah,
     }: {
         bulan: string;
         menunggakPerBulan: Record<string, number>;
         pdfBelumPerBulan: Record<string, boolean>;
+        menunggakPerSekolah: Record<string, Record<string, number>>;
+        pdfBelumPerSekolah: Record<string, Record<string, boolean>>;
         anggaranPerBulan: Record<string, Record<string, number>>;
         sekolah: { id: number; nama: string }[];
     } = $props();
@@ -53,12 +57,13 @@
     const tahunIni = sekarang.getFullYear();
     const bulanIni = sekarang.getMonth() + 1;
 
-    function keadaan(n: number): { catatan: string; garis: string; teks: string } {
-        const tunggak = menunggakPerBulan[n] ?? 0;
+    type Keadaan = { catatan: string; garis: string; teks: string };
+
+    function keadaan(n: number, tunggak: number, pdfBelum: boolean): Keadaan {
         const sudahTiba =
             tahun < tahunIni || (tahun === tahunIni && n <= bulanIni);
 
-        if (pdfBelumPerBulan[n]) {
+        if (pdfBelum) {
             return {
                 catatan: 'PDF belum',
                 garis: 'bg-belum-foreground',
@@ -85,19 +90,46 @@
             : { catatan: '–', garis: 'bg-input', teks: 'text-muted-foreground' };
     }
 
-    function judul(nama: string, n: number): string {
-        const tunggak = menunggakPerBulan[n] ?? 0;
-        const catatan = [
-            pdfBelumPerBulan[n] ? 'PDF belum diunggah' : null,
-            tunggak > 0 ? `${tunggak} kegiatan belum selesai` : null,
-        ].filter(Boolean);
+    // Garis atas tetap gabungan (keadaan terburuk); teksnya dirinci per sekolah.
+    const gabungan = (n: number): Keadaan =>
+        keadaan(n, menunggakPerBulan[n] ?? 0, pdfBelumPerBulan[n] ?? false);
 
-        return catatan.length > 0 ? `${nama}: ${catatan.join(', ')}` : nama;
+    // Label sekolah = kata pertama namanya (SMP, MI); nama lengkap bila dua sekolah berawalan sama.
+    const awal = (nama: string): string => nama.split(' ')[0];
+    const label = (nama: string): string =>
+        sekolah.filter((s) => awal(s.nama) === awal(nama)).length > 1
+            ? nama
+            : awal(nama);
+
+    const rincian = (n: number): { id: number; keadaan: Keadaan }[] =>
+        sekolah.map((s) => ({
+            id: s.id,
+            keadaan: keadaan(
+                n,
+                menunggakPerSekolah[s.id]?.[n] ?? 0,
+                pdfBelumPerSekolah[s.id]?.[n] ?? false,
+            ),
+        }));
+
+    function judul(nama: string, n: number): string {
+        const catatan = sekolah
+            .map((s) => {
+                const tunggak = menunggakPerSekolah[s.id]?.[n] ?? 0;
+                const isi = [
+                    pdfBelumPerSekolah[s.id]?.[n] ? 'PDF belum diunggah' : null,
+                    tunggak > 0 ? `${tunggak} kegiatan belum selesai` : null,
+                ].filter(Boolean);
+
+                return isi.length > 0 ? `${s.nama} ${isi.join(', ')}` : null;
+            })
+            .filter(Boolean);
+
+        return catatan.length > 0 ? `${nama}: ${catatan.join('; ')}` : nama;
     }
 </script>
 
 {#snippet isi(nama: string, n: number)}
-    {@const k = keadaan(n)}
+    {@const k = gabungan(n)}
     <span class={`h-1 rounded-full ${k.garis}`}></span>
     <span class="flex items-center gap-1 text-sm font-medium">
         {nama.slice(0, 3)}
@@ -105,9 +137,30 @@
             <span class="size-1.5 rounded-full bg-foreground"></span>
         {/if}
     </span>
-    <span class={`text-xs whitespace-nowrap tabular-nums ${k.teks}`}>
-        {k.catatan}
-    </span>
+    {#if sekolah.length > 1}
+        {#each rincian(n) as r (r.id)}
+            <span class={`text-xs whitespace-nowrap tabular-nums ${r.keadaan.teks}`}>
+                {r.keadaan.catatan}
+            </span>
+        {/each}
+    {:else}
+        <span class={`text-xs whitespace-nowrap tabular-nums ${k.teks}`}>
+            {k.catatan}
+        </span>
+    {/if}
+{/snippet}
+
+<!-- Label sekolah sekali di kiri; barisnya sejajar dengan baris status di tiap bulan. -->
+{#snippet labelSekolah(kelas: string)}
+    <div aria-hidden="true" class={`grid content-start gap-1 py-2 pl-2 ${kelas}`}>
+        <span class="h-1"></span>
+        <span class="text-sm">&nbsp;</span>
+        {#each sekolah as s (s.id)}
+            <span class="text-xs font-medium whitespace-nowrap text-muted-foreground">
+                {label(s.nama)}
+            </span>
+        {/each}
+    </div>
 {/snippet}
 
 <div class="hidden gap-2 md:grid">
@@ -125,10 +178,18 @@
 
     <nav
         aria-label="Pilih bulan"
-        class="grid grid-cols-6 gap-1 rounded-xl bg-accent p-1 lg:grid-cols-12"
+        class={[
+            'grid gap-1 rounded-xl bg-accent p-1',
+            sekolah.length > 1
+                ? 'grid-cols-[auto_repeat(6,minmax(0,1fr))] lg:grid-cols-[auto_repeat(12,minmax(0,1fr))]'
+                : 'grid-cols-6 lg:grid-cols-12',
+        ]}
     >
         {#each namaBulan as nama, i (nama)}
             {@const n = i + 1}
+            {#if sekolah.length > 1 && i % 6 === 0}
+                {@render labelSekolah(i === 0 ? '' : 'lg:hidden')}
+            {/if}
             {#if menghitung}
                 <button
                     type="button"

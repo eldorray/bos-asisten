@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Pdf;
 
-use App\Enums\SistemAnggaran;
 use App\Models\Kuitansi;
 use App\Models\Sekolah;
 use App\Support\Terbilang;
@@ -33,8 +32,6 @@ class GambarKuitansi
 
     /** Ruang tanda tangan tiap format, diukur dari dasar isi. */
     private const TINGGI_TTD_ARKAS = 29.0;
-
-    private const TINGGI_TTD_ERKAM = 30.0;
 
     private const TINGGI_NAMA_TTD = 8.0;
 
@@ -144,11 +141,12 @@ class GambarKuitansi
         $lebarIsi = $lebar - 2 * self::PADDING;
         $tinggiIsi = $tinggi - 2 * self::PADDING;
 
-        match (true) {
-            $kuitansi === null => $this->belumDibuat($kiri, $atas, $lebarIsi, $tinggiIsi),
-            $this->sekolah->sistem === SistemAnggaran::Erkam => $this->erkam($kuitansi, $kiri, $atas, $lebarIsi, $tinggiIsi),
-            default => $this->arkas($kuitansi, $kiri, $atas, $lebarIsi, $tinggiIsi),
-        };
+        // Madrasah memakai GambarKuitansiPenuh, jadi blok sepertiga lembar selalu format ARKAS.
+        if ($kuitansi === null) {
+            $this->belumDibuat($kiri, $atas, $lebarIsi, $tinggiIsi);
+        } else {
+            $this->arkas($kuitansi, $kiri, $atas, $lebarIsi, $tinggiIsi);
+        }
 
         if ($adaDiBawah) {
             $this->garisPutus($kiri, $y + $tinggi, $kiri + $lebarIsi);
@@ -198,68 +196,6 @@ class GambarKuitansi
             ['Kepala '.$this->sekolah->sebutan, $this->sekolah->nama_kepala],
             ['Bendahara', $this->sekolah->nama_bendahara],
             ['Penerima', $kuitansi->penerima],
-        ]);
-    }
-
-    /**
-     * Isian mengikuti kuitansi ERKAM pemilik, diperkecil ke sepertiga lembar.
-     */
-    private function erkam(Kuitansi $kuitansi, float $x, float $y, float $lebar, float $tinggi): void
-    {
-        $sebutan = $this->sekolah->sebutan;
-
-        $this->kepala('KUITANSI/BUKTI PEMBAYARAN', '', $x, $y, $lebar);
-
-        $bawahIsi = $y + $tinggi;
-        $atasTtdLega = $bawahIsi - self::TINGGI_TTD_ERKAM;
-        $lebarLabel = 28.0;
-        $lebarKolom = ($lebar - self::JARAK_KOLOM) / 2;
-        $satuBaris = self::tinggiBaris(8.5);
-        $duaBaris = self::tinggiBaris(self::FONT_MIN) * 2;
-        $tigaBaris = self::tinggiBaris(self::FONT_MIN) * 3;
-
-        $kolomKiri = [
-            ['Tahun Anggaran', (string) $kuitansi->tahun, $satuBaris],
-            ['Nomor Bukti', $kuitansi->nomor, $duaBaris],
-            ['Sudah terima dari', "Kepala {$sebutan}", $duaBaris],
-            [$sebutan, $this->sekolah->nama, $tigaBaris],
-        ];
-        $kolomKanan = [
-            ['Desa/Kecamatan', $this->sekolah->desa_kecamatan, $tigaBaris],
-            ['Kabupaten', $this->sekolah->kabupaten, $tigaBaris],
-            ['Provinsi', $this->sekolah->provinsi, $tigaBaris],
-        ];
-
-        $yKiri = $yKanan = $y + self::TINGGI_KEPALA;
-
-        foreach ($kolomKiri as [$label, $nilai, $tinggiMaks]) {
-            $yKiri += $this->baris($label, $nilai, $x, $yKiri, $lebarLabel, $lebarKolom - $lebarLabel, $tinggiMaks, 8.5);
-        }
-
-        foreach ($kolomKanan as [$label, $nilai, $tinggiMaks]) {
-            $yKanan += $this->baris($label, $nilai, $x + $lebarKolom + self::JARAK_KOLOM, $yKanan, $lebarLabel, $lebarKolom - $lebarLabel, $tinggiMaks, 8.5);
-        }
-
-        $yBaris = max($yKiri, $yKanan);
-        $lebarNilai = $lebar - $lebarLabel;
-
-        $yBaris += $this->baris('Jumlah Uang', $this->rupiah($kuitansi->jumlah), $x, $yBaris, $lebarLabel, $lebarNilai, 5.0, 11.0, 'B');
-        $yBaris += $this->baris('Terbilang', Terbilang::rupiah($kuitansi->jumlah), $x, $yBaris, $lebarLabel, $lebarNilai, self::tinggiBaris(7.0) * 2, 8.5, 'I');
-
-        // Untuk Pembayaran tidak boleh kehilangan baris: kalau sempit, ruang tanda tanganlah yang mengalah.
-        $tinggiUntuk = max($tigaBaris, $atasTtdLega - $yBaris - $satuBaris - 1.0);
-        $yBaris += $this->baris('Untuk Pembayaran', $kuitansi->untuk_pembayaran, $x, $yBaris, $lebarLabel, $lebarNilai, $tinggiUntuk, 8.5);
-        $yBaris += $this->baris('Sumber Dana', $kuitansi->sumber_dana, $x, $yBaris, $lebarLabel, $lebarNilai, $satuBaris, 8.5);
-
-        $atasTtd = max($atasTtdLega, $yBaris);
-
-        $lunas = 'Lunas dibayar tanggal '.$kuitansi->tanggal_lunas->format('d-m-Y');
-        $tinggiLunas = $this->tulis($lunas, $x + ($lebar + self::JARAK_KOLOM) / 3, $atasTtd, ($lebar - self::JARAK_KOLOM) * 2 / 3, self::tinggiBaris(8.0), 8.0, 6.0, '', 'C');
-
-        $this->tandaTangan($x, $atasTtd + $tinggiLunas, $bawahIsi, $lebar, [
-            ['Penerima Uang', $kuitansi->penerima],
-            ["Kepala {$sebutan}", $this->sekolah->nama_kepala],
-            ["Bendahara {$sebutan}", $this->sekolah->nama_bendahara],
         ]);
     }
 

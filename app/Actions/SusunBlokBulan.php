@@ -21,7 +21,16 @@ class SusunBlokBulan
      */
     public static function untuk(Sekolah $sekolah, int $tahun, int $bulan): array
     {
-        return array_values(self::kegiatan($sekolah, $tahun, $bulan)
+        return self::dari(self::kegiatan($sekolah, $tahun, $bulan));
+    }
+
+    /**
+     * @param  Collection<int, Kegiatan>  $kegiatan  Hasil kegiatan(), boleh sudah disaring.
+     * @return list<BlokPdf>
+     */
+    public static function dari(Collection $kegiatan): array
+    {
+        return array_values($kegiatan
             ->filter(fn (Kegiatan $k): bool => $k->kuitansi->isNotEmpty() || $k->pemilikBerkas()->fotos->isNotEmpty())
             ->groupBy(self::kunciBlok(...))
             ->sortBy(fn (Collection $baris): array => [
@@ -47,7 +56,7 @@ class SusunBlokBulan
      *
      * @return Collection<int, Kegiatan>
      */
-    private static function kegiatan(Sekolah $sekolah, int $tahun, int $bulan): Collection
+    public static function kegiatan(Sekolah $sekolah, int $tahun, int $bulan): Collection
     {
         return Kegiatan::query()
             ->where('sekolah_id', $sekolah->id)
@@ -106,7 +115,7 @@ class SusunBlokBulan
      * @param  Collection<int, Kegiatan>  $baris
      * @return list<LampiranPdf>
      */
-    private static function lampiran(Collection $baris): array
+    public static function lampiran(Collection $baris): array
     {
         $daftar = [];
         $terambil = [];

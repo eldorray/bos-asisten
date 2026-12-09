@@ -125,7 +125,7 @@ function fotoPdf(Kegiatan|Acara $pemilik, ?JenisBerkas $berkas = null, ?string $
 
 function unduhPdf(Sekolah $sekolah, int $bulan): TestResponse
 {
-    return test()->get(route('pdf.bulanan', ['sekolah' => $sekolah, 'tahun' => 2026, 'bulan' => $bulan]));
+    return test()->get(route('pdf.bulanan', ['sekolah' => $sekolah, 'tahun' => 2026, 'bulan' => [$bulan]]));
 }
 
 function teksPdf(TestResponse $respons): string
@@ -452,7 +452,7 @@ test('bulan tanpa isi kembali ke layar bulan dengan pesan, bukan pdf kosong', fu
     $this->get(route('dashboard', ['bulan' => '2026-02']))
         ->assertInertia(fn (Assert $page) => $page->hasFlash('toast', [
             'type' => 'warning',
-            'message' => 'Belum ada berkas untuk bulan ini',
+            'message' => 'Belum ada berkas untuk bulan yang dipilih',
         ]));
 });
 
@@ -488,9 +488,8 @@ test('kode bukti dengan garis miring tetap menghasilkan nama file sah', function
     unduhPdf($sekolah, 3)->assertOk()->assertDownload('SPJ-MI-DH-2026-03.pdf');
 });
 
-test('nilai lama yang melewati batas dipotong sebagai pertahanan terakhir, karakter asing tidak menggagalkan pdf', function (bool $erkam) {
-    $pabrik = Sekolah::factory();
-    $sekolah = ($erkam ? $pabrik->erkam() : $pabrik)->create(['nama_kepala' => 'Kepala Tetap Tercetak']);
+test('nilai lama yang melewati batas dipotong sebagai pertahanan terakhir, karakter asing tidak menggagalkan pdf', function () {
+    $sekolah = Sekolah::factory()->create(['nama_kepala' => 'Kepala Tetap Tercetak']);
     kuitansiPdf($sekolah, 1, [barisPdf($sekolah, 1)], [
         'untuk_pembayaran' => 'Konsumsi rapat',
         'penerima' => "عبد الله \u{1F600} ".str_repeat('Nama Panjang ', 19),
@@ -502,10 +501,10 @@ test('nilai lama yang melewati batas dipotong sebagai pertahanan terakhir, karak
     expect(teksPdf($respons))->toContain('Kepala Tetap Tercetak')
         ->toContain('Konsumsi rapat')
         ->toContain('...');
-})->with(['arkas' => false, 'erkam' => true]);
+});
 
-test('nilai terpanjang yang sah tercetak utuh tanpa dipotong dan tanda tangan tetap lega', function (bool $erkam, int $panjangKata) {
-    $sekolah = ($erkam ? Sekolah::factory()->erkam() : Sekolah::factory())->create();
+test('nilai terpanjang yang sah tercetak utuh tanpa dipotong dan tanda tangan tetap lega', function (int $panjangKata) {
+    $sekolah = Sekolah::factory()->create();
     $nilaiSekolah = [
         'nama' => nilaiTerlebar(100, 'AKHIRSEKOLAH', $panjangKata),
         'sebutan' => nilaiTerlebar(20, 'SEBUT', $panjangKata),
@@ -533,9 +532,7 @@ test('nilai terpanjang yang sah tercetak utuh tanpa dipotong dan tanda tangan te
     $teks = teksPdf($respons);
     $rapat = tanpaSpasi($teks);
 
-    $tercetak = $erkam
-        ? [...$nilaiSekolah, ...$nilaiKuitansi]
-        : ['sebutan' => $nilaiSekolah['sebutan'], 'nama_kepala' => $nilaiSekolah['nama_kepala'], 'nama_bendahara' => $nilaiSekolah['nama_bendahara'], ...$nilaiKuitansi];
+    $tercetak = ['sebutan' => $nilaiSekolah['sebutan'], 'nama_kepala' => $nilaiSekolah['nama_kepala'], 'nama_bendahara' => $nilaiSekolah['nama_bendahara'], ...$nilaiKuitansi];
 
     foreach ($tercetak as $nilai) {
         expect($rapat)->toContain(tanpaSpasi($nilai));
@@ -550,16 +547,117 @@ test('nilai terpanjang yang sah tercetak utuh tanpa dipotong dan tanda tangan te
     $nama = tinggiTeksPdf($respons, 'AKHIRBENDAHARA');
 
     expect($jabatan - $nama)->toBeGreaterThanOrEqual(19.0)
-        ->and($jabatan)->toBeLessThan(tinggiTeksPdf($respons, $erkam ? 'Sumber Dana' : 'Kode'));
-})->with(['arkas' => false, 'erkam' => true])->with([
+        ->and($jabatan)->toBeLessThan(tinggiTeksPdf($respons, 'Kode'));
+})->with([
     'kata pendek' => 4,
     'kata panjang' => 16,
     'tanpa spasi' => 1000,
 ]);
 
-test('bulan di luar rentang tidak ditemukan', function (int $bulan) {
-    unduhPdf(Sekolah::factory()->create(), $bulan)->assertNotFound();
+test('bulan di luar rentang ditolak', function (int $bulan) {
+    unduhPdf(Sekolah::factory()->create(), $bulan)->assertSessionHasErrors('bulan.0');
 })->with([0, 13]);
+
+/**
+ * @param  list<int>  $bulan
+ * @param  array<string, mixed>  $pilihan
+ */
+function unduhPdfMassal(Sekolah $sekolah, array $bulan, array $pilihan = []): TestResponse
+{
+    return test()->get(route('pdf.bulanan', ['sekolah' => $sekolah, 'tahun' => 2026, 'bulan' => $bulan, ...$pilihan]));
+}
+
+function jenisHonorPdf(): JenisKegiatan
+{
+    $jenis = JenisKegiatan::factory()->create(['nama' => 'Gaji/Honor']);
+    JenisBerkas::factory()->create(['jenis_kegiatan_id' => $jenis->id, 'nama' => 'Bukti penggajian']);
+
+    return $jenis;
+}
+
+test('beberapa bulan sekaligus dalam satu pdf', function () {
+    $sekolah = Sekolah::factory()->create(['kode_bukti' => 'SMPG']);
+    kuitansiPdf($sekolah, 1, [barisPdf($sekolah, 1)], ['untuk_pembayaran' => 'Bayar Januari']);
+    kuitansiPdf($sekolah, 2, [barisPdf($sekolah, 2)], ['untuk_pembayaran' => 'Bayar Februari']);
+    kuitansiPdf($sekolah, 3, [barisPdf($sekolah, 3)], ['untuk_pembayaran' => 'Bayar Maret']);
+
+    $respons = unduhPdfMassal($sekolah, [3, 1]);
+
+    $respons->assertOk()->assertDownload('SPJ-SMPG-2026-01-03.pdf');
+    expect(teksPdf($respons))->toContain('Bayar Januari')
+        ->toContain('Bayar Maret')
+        ->not->toContain('Bayar Februari');
+});
+
+test('kuitansi saja tidak memuat bukti', function () {
+    $sekolah = Sekolah::factory()->create(['kode_bukti' => 'SMPG']);
+    $baris = barisPdf($sekolah, 1);
+    kuitansiPdf($sekolah, 1, [$baris]);
+    fotoPdf($baris);
+    fotoPdf($baris, urutan: 2);
+
+    $lengkap = unduhPdfMassal($sekolah, [1]);
+    $kuitansi = unduhPdfMassal($sekolah, [1], ['isi' => 'kuitansi']);
+
+    $kuitansi->assertOk()->assertDownload('SPJ-SMPG-2026-01-kuitansi.pdf');
+    expect(halamanPdf($kuitansi))->toBe(1)
+        ->and(halamanPdf($lengkap))->toBeGreaterThan(1)
+        ->and((string) $kuitansi->getContent())->not->toContain('/Subtype /Image');
+});
+
+test('madrasah memakai kuitansi satu halaman penuh', function () {
+    $sekolah = Sekolah::factory()->erkam()->create();
+    kuitansiPdf($sekolah, 1, [barisPdf($sekolah, 1)]);
+    kuitansiPdf($sekolah, 2, [barisPdf($sekolah, 1)]);
+
+    expect(halamanPdf(unduhPdfMassal($sekolah, [1], ['isi' => 'kuitansi'])))->toBe(2);
+});
+
+test('honor madrasah di bulan terpilih digabung jadi satu kuitansi, yang belum berkuitansi ikut anggaran', function () {
+    $sekolah = Sekolah::factory()->erkam()->create();
+    $jenis = jenisHonorPdf();
+    $honor = fn (int $bulan): Kegiatan => barisPdf($sekolah, $bulan, [
+        'jenis_kegiatan_id' => $jenis->id, 'nama' => 'Gaji/Honor Rutin PTK/Operator',
+        'kode' => '05.02', 'uraian' => 'Honor', 'tahap' => 1, 'jumlah' => 15_960_000,
+    ]);
+    kuitansiPdf($sekolah, 1, [$honor(1)], ['untuk_pembayaran' => 'Gaji/Honor Rutin PTK/Operator Januari 2026', 'jumlah' => 15_960_000, 'penerima' => 'Penerima Lama']);
+    kuitansiPdf($sekolah, 2, [$honor(2)], ['untuk_pembayaran' => 'Gaji/Honor Rutin PTK/Operator Februari 2026', 'jumlah' => 15_000_000, 'penerima' => 'Abdul Hamid', 'nomor' => '002/T1/MIDH/2026']);
+    $honor(3);
+    $honor(4);
+    kuitansiPdf($sekolah, 3, [barisPdf($sekolah, 2)], ['untuk_pembayaran' => 'Belanja kertas']);
+
+    $respons = unduhPdfMassal($sekolah, [1, 2, 3], ['isi' => 'kuitansi', 'gabung_honor' => 1]);
+    $teks = teksPdf($respons);
+
+    expect(halamanPdf($respons))->toBe(2)
+        ->and($teks)->toContain('Rp 46.920.000')
+        ->toContain('Gaji/Honor Rutin PTK/Operator Januari-Maret 2026')
+        ->toContain('Abdul Hamid')
+        ->toContain('002/T1/MIDH/2026')
+        ->toContain('Belanja kertas')
+        ->not->toContain('Penerima Lama');
+});
+
+test('tanpa pilihan gabung, honor tetap kuitansi masing-masing; sekolah arkas tidak ikut digabung', function (bool $erkam) {
+    $sekolah = ($erkam ? Sekolah::factory()->erkam() : Sekolah::factory())->create();
+    $jenis = jenisHonorPdf();
+    kuitansiPdf($sekolah, 1, [barisPdf($sekolah, 1, ['jenis_kegiatan_id' => $jenis->id])], ['jumlah' => 1_000_000]);
+    kuitansiPdf($sekolah, 2, [barisPdf($sekolah, 2, ['jenis_kegiatan_id' => $jenis->id])], ['jumlah' => 2_000_000]);
+
+    $teks = teksPdf(unduhPdfMassal($sekolah, [1, 2], ['isi' => 'kuitansi', 'gabung_honor' => $erkam ? 0 : 1]));
+
+    expect($teks)->toContain('Rp 1.000.000')
+        ->toContain('Rp 2.000.000')
+        ->not->toContain('Rp 3.000.000');
+})->with(['madrasah tanpa gabung' => true, 'arkas' => false]);
+
+test('nama penandatangan panjang di kuitansi madrasah dibungkus, tidak terpotong', function () {
+    $sekolah = Sekolah::factory()->erkam()->create();
+    $nama = 'Prof. Dr. H. Muhammad Abdurrahman Wahid Al-Khudhori, S.Pd., M.Pd., M.Ag.';
+    kuitansiPdf($sekolah, 1, [barisPdf($sekolah, 1)], ['penerima' => $nama]);
+
+    expect(tanpaSpasi(teksPdf(unduhPdfMassal($sekolah, [1]))))->toContain(tanpaSpasi("({$nama})"));
+});
 
 test('uji beban: 60 foto 1600 px dalam satu bulan tetap di bawah 256 MB', function () {
     $sekolah = Sekolah::factory()->create();

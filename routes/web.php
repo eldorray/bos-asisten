@@ -39,8 +39,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('acara/{acara}', [AcaraController::class, 'destroy'])->name('acara.destroy');
     Route::post('kegiatan-tandai', [KegiatanController::class, 'tandai'])->name('kegiatan.tandai');
 
-    Route::get('sekolah/{sekolah}/pdf/{tahun}/{bulan}', PdfBulananController::class)
-        ->where(['tahun' => '\d{4}', 'bulan' => '0?[1-9]|1[0-2]'])
+    Route::get('sekolah/{sekolah}/pdf/{tahun}', PdfBulananController::class)
+        ->where('tahun', '\d{4}')
         ->name('pdf.bulanan');
 
     Route::get('kegiatan/{kegiatan}/pdf', PdfKegiatanController::class)->name('pdf.kegiatan');

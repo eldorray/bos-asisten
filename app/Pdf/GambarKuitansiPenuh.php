@@ -27,6 +27,8 @@ class GambarKuitansiPenuh
 
     private const KANAN = 125.0;
 
+    private const LEBAR_TTD = 70.0;
+
     public function __construct(
         private readonly FPDF $pdf,
         private readonly Sekolah $sekolah,
@@ -98,12 +100,16 @@ class GambarKuitansiPenuh
             $this->teks($baris, $x, $yJabatan + $i * 4.7);
         }
 
-        $isi = "({$nama})";
-        $this->teks($isi, $x, $yNama);
+        // Nama panjang dibungkus ke atas supaya tidak melewati bingkai; baris terakhir tetap di $yNama.
+        $daftar = GambarKuitansi::barisTeks("({$nama})", self::LEBAR_TTD, self::UKURAN);
         $this->pdf->SetFont(self::FONT, '', self::UKURAN);
-        $lebar = $this->pdf->GetStringWidth(GambarKuitansi::teksPdf($isi));
         $this->pdf->SetLineWidth(0.25);
-        $this->pdf->Line($x, $yNama + 0.9, $x + $lebar, $yNama + 0.9);
+
+        foreach ($daftar as $i => $isi) {
+            $y = $yNama - (count($daftar) - 1 - $i) * 4.7;
+            $this->pdf->Text($x, $y, $isi);
+            $this->pdf->Line($x, $y + 0.9, $x + $this->pdf->GetStringWidth($isi), $y + 0.9);
+        }
     }
 
     /**

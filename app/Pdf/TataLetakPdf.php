@@ -65,6 +65,29 @@ class TataLetakPdf
         return $lembar;
     }
 
+    /**
+     * Tiap kuitansi satu halaman penuh, lalu lampiran bloknya. Dipakai PDF satu kegiatan dan PDF madrasah.
+     *
+     * @param  list<BlokPdf>  $blok
+     * @return list<Lembar>
+     */
+    public static function susunPenuh(array $blok): array
+    {
+        $lembar = [];
+
+        foreach ($blok as $satu) {
+            foreach ($satu->kuitansi as $kuitansi) {
+                $lembar[] = new Lembar([new Penempatan('kuitansi_penuh', 0.0, 0.0, self::LEBAR_A4, self::TINGGI_A4, $kuitansi)]);
+            }
+
+            if ($satu->lampiran !== []) {
+                array_push($lembar, ...self::susun([new BlokPdf([], $satu->lampiran)]));
+            }
+        }
+
+        return $lembar;
+    }
+
     private static function tempatKuitansi(?Kuitansi $kuitansi, int $urutan): Penempatan
     {
         return new Penempatan('kuitansi', 0.0, $urutan * self::TINGGI_KUITANSI, self::LEBAR_A4, self::TINGGI_KUITANSI, $kuitansi);
